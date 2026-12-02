@@ -1,0 +1,290 @@
+#include <SFML/Graphics.hpp>
+#include <SFML/System.hpp>
+#include <iostream>
+#include <vector>
+#include <string>
+#include <cmath>
+#include <random>  //per funzioni matematiche come tan, sen, cos necessarie alla rotazione della navicella
+
+const float WORLD_WIDTH = 3000.0f;
+const float WORLD_HEIGHT = 3000.0f;
+const int NUM_STARS = 400;
+const std::string TITOLO = "Space Defender - Tappa 5";
+
+struct Star{
+    sf::CircleShape shape;
+};
+
+struct Bullet{
+    sf::CircleShape shape;
+    sf::Vector2f velocity; //direzione proiettile e rapidità
+    bool isDestroyed = false;
+};
+
+struct Enemy{
+    sf::ConvexShape shape;
+    float speed = 200.0f;
+    int maxHealth = 3;
+    int health = 3;
+};
+
+int main(){
+    sf::RenderWindow window(
+        sf::VideoMode({1280, 720}),
+        TITOLO
+    );
+    window.setFramerateLimit(60);
+
+    sf::Clock clock;
+
+    //creazione navicella
+    sf::ConvexShape ship;
+    ship.setPointCount(3);
+    ship.setPoint(0, {0.0f, -20.0f});
+    ship.setPoint(1, {-15.0f, 15.0f});
+    ship.setPoint(2, {15.0f, 15.0f});
+    ship.setFillColor(sf::Color::Cyan);
+    ship.setPosition({640,360});
+    ship.setOrigin({0.0f, 15.0f}); // per fare la rotazione bene
+
+    std::vector<Bullet> bullets;
+    float fireTimer = 0.0f;
+    float fireCooldown = 0.15; //intervallo tra 2 colpi
+    float shipSpeed = 400.0f; //pixel al secondo
+
+    //creazione vista (dimensione viewport)
+    sf::View camera(sf::FloatRect({0.0f, 0.0f}, {1280.0f, 720.0f}));
+
+    //Posiziono navicella al centro della vista
+    ship.setPosition({WORLD_WIDTH/2, WORLD_HEIGHT/2});
+
+    //generazione random delle telle
+    std::vector<Star> starfield;
+    std::mt19937 rng(1337); //seed fisso (sempre stessa mappa)
+    std::uniform_real_distribution<float> randX(0.0f, WORLD_WIDTH);
+    std::uniform_real_distribution<float> randY(0.0f, WORLD_HEIGHT);
+    std::uniform_real_distribution<float> randRad(0.8f, 2.2f);
+
+    for(int i = 0; i<= NUM_STARS; i++){
+        Star s;
+        float r = randRad(rng);
+        s.shape.setRadius(r);
+        s.shape.setFillColor(sf::Color(180, 200, 255, 160));
+        s.shape.setPosition({randX(rng), randY(rng)});
+        starfield.push_back(s);
+    }
+
+    //generazione nemici
+    std::vector<Enemy> enemies;
+    float enemySpawnTimer = 0.0f;
+    float enemySpawnInterval = 1.0f;
+
+    //generazione random di coordinate ma lungo i bordi della mappa
+    std::uniform_real_distribution<float> randEnemySpawnX(50.0f, WORLD_WIDTH - 50.0f);
+    std::uniform_real_distribution<float> randEnemySpawnY(50.0f, WORLD_HEIGHT - 50.0f);
+    std::uniform_int_distribution<int> randEdge(0, 3);
+
+
+
+
+    while(window.isOpen()){
+        while(const std::optional event = window.pollEvent()){
+            if(event->is<sf::Event::Closed>()){
+                window.close();
+            }
+        }
+
+        float dt = clock.restart().asSeconds(); //calcola quanto dura il fotogramma precedente 
+        
+        //MOVIMENTO NAVICELLA
+        sf::Vector2f movement{0.0f, 0.0f};
+
+        if(sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W)) movement.y -= 1.0f;
+        if(sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A)) movement.x -= 1.0f;
+        if(sf::Keyboard::isKeyPressed(sf::Keyboard::Key::S)) movement.y += 1.0f;
+        if(sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D)) movement.x += 1.0f;
+
+        /*if(movement.x != 0.0f || movement.y != 0.0f){
+            float length = std::sqrt(movement.x*movement.x + movement.y*movement.y);
+            movement /= length;
+        }*/
+
+        ship.move(movement*shipSpeed*dt);
+
+        sf::Vector2f pos = ship.getPosition();
+        if(pos.x < 20.0f) pos.x = 20.0f;
+        if(pos.x > (WORLD_WIDTH - 20.0f)) pos.x = WORLD_WIDTH - 20.0f;
+        if(pos.y < 20.0f) pos.y = 20.0f;
+        if(pos.y > (WORLD_HEIGHT - 20.0f)) pos.y = WORLD_HEIGHT - 20.0f;
+
+        ship.setPosition(pos);
+
+        //vista che segue la navicella
+        camera.setCenter(ship.getPosition());
+        window.setView(camera);
+
+        //ROTAZIONE NAVICELLA
+
+        //Per avere posizione cursore in coordinate di finestra
+        sf::Vector2i mousePixel = sf::Mouse::getPosition(window);
+        sf::Vector2f mousePos = window.mapPixelToCoords(mousePixel);
+
+        sf::Vector2f shipPos = ship.getPosition();
+        //vettore distanza tra ship e mouse
+        float dx = mousePos.x - shipPos.x;
+        float dy = mousePos.y - shipPos.y;
+
+        //calcolo dell'angolo in radianti con arctan
+        float angle = std::atan2(dy, dx);
+
+        //rotazione ship con aggiunta di 90 gradi per compensare la punta rivolta in alto
+        ship.setRotation(sf::radians(angle + 1.570796f));
+
+        //SPARO NAVICELLA
+        fireTimer += dt;
+
+        if(sf::Mouse::isButtonPressed(sf::Mouse::Button::Left) && fireTimer >= fireCooldown){
+            fireTimer = 0.0f;
+
+            Bullet newBullet;
+            newBullet.shape.setRadius(3.0f);
+            newBullet.shape.setFillColor(sf::Color::Yellow);
+            newBullet.shape.setOrigin({3.0f, 3.0f});
+            newBullet.shape.setPosition(shipPos);
+
+            float bulletSpeed = 800.0;
+            newBullet.velocity = {
+                std::cos(angle) * bulletSpeed,
+                std::sin(angle) * bulletSpeed
+
+            };
+
+            bullets.push_back(newBullet);
+        }
+
+        //GENERAZIONE NEMICI
+        enemySpawnTimer += dt;
+
+        if(enemySpawnTimer >= enemySpawnInterval){
+            enemySpawnTimer = 0.0f;
+
+            Enemy newEnemy;
+            //rombo per ora poi si vedrà
+            newEnemy.shape.setPointCount(4);
+            newEnemy.shape.setPoint(0, { 0.0f, -15.0f});
+            newEnemy.shape.setPoint(1, { 10.0f,   0.0f});
+            newEnemy.shape.setPoint(2, { 0.0f,  15.0f});
+            newEnemy.shape.setPoint(3, {-10.0f,   0.0f});
+            newEnemy.shape.setFillColor(sf::Color(255, 50, 50));
+            newEnemy.shape.setOrigin({0.0f, 0.0f});
+
+            sf::Vector2f spawnPos;
+            int side = randEdge(rng);
+            if(side == 0) spawnPos = {randEnemySpawnX(rng), 50.0f};
+            else if(side == 1) spawnPos = {WORLD_WIDTH - 50.0f, randEnemySpawnY(rng)};
+            else if(side == 2) spawnPos = {randEnemySpawnX(rng), WORLD_HEIGHT - 50.0f};
+            else spawnPos = {50.0f, randEnemySpawnY(rng)};
+
+            newEnemy.shape.setPosition(spawnPos);
+            enemies.push_back(newEnemy);
+        }
+
+        for(auto& enemy : enemies){
+            sf::Vector2f enemyPos = enemy.shape.getPosition();
+            sf::Vector2f direz = shipPos - enemyPos;
+
+            float distance = std::sqrt(direz.x * direz.x + direz.y * direz.y);
+
+            if(distance > 0.0f){
+                direz /= distance; //normalizzazione del vettore direzione
+            }
+
+            enemy.shape.move(direz * enemy.speed * dt);
+
+            float enemyAngle = std::atan2(direz.x, direz.y);
+            enemy.shape.setRotation(sf::radians(enemyAngle + 1.570796f));
+        }
+        
+        //aggiornamento posizione proiettili
+        for(auto& bullet : bullets){
+            bullet.shape.move(bullet.velocity * dt);
+        }
+
+        //gestione collisionei proiettili
+        for(auto& bullet : bullets){
+            sf::FloatRect bulletBounds = bullet.shape.getGlobalBounds();
+
+            for(auto& enemy : enemies){
+                if(enemy.health > 0){
+                    sf::FloatRect enemyBounds = enemy.shape.getGlobalBounds();
+
+                    if(bulletBounds.findIntersection(enemyBounds)){
+                        enemy.health--;
+                        bullet.isDestroyed = true;
+                    }
+                }
+            }
+        }
+
+        //rimozione nemici se uccisi
+        std::erase_if(enemies, [](const Enemy& e){
+            return e.health <= 0;
+        });
+        //rimozione proiettili che escono dalla finestra
+        std::erase_if(bullets, [](const Bullet& b){
+            sf::Vector2f bPos = b.shape.getPosition();
+            bool outOfBounds = (bPos.x < 0.0f || bPos.x > WORLD_WIDTH || bPos.y < 0.0f || bPos.y > WORLD_HEIGHT);
+        
+            return outOfBounds || b.isDestroyed;
+        });
+
+        window.clear(sf::Color(15, 15, 30));
+
+        //DISEGNO DEL MONDO
+        window.setView(camera);
+
+        for(const auto& star : starfield){
+            window.draw(star.shape);
+        }
+
+        for(const auto& bullet : bullets){
+            window.draw(bullet.shape);
+        }
+
+        for (const auto& enemy : enemies) {
+            window.draw(enemy.shape);
+
+            //disegno barra della vita
+            sf::Vector2f pos = enemy.shape.getPosition();
+            float barWidth = 30.0f;
+            float barHeight = 4.0f;
+            float offsetY = 25.0f; //distanza sopra il nemico
+
+            //SFONDO BARRA (ROSSO)
+            sf::RectangleShape bgBar({barWidth, barHeight});
+            bgBar.setFillColor(sf::Color(100, 0, 0));
+            bgBar.setOrigin({barWidth/2.0f, barHeight/2.0f});
+            bgBar.setPosition({pos.x, (pos.y - offsetY)});
+
+            //BARRA VITA (VERDE)
+            float healthPercentage = static_cast<float>(enemy.health) / enemy.maxHealth;
+            sf::RectangleShape fgBar({(barWidth * healthPercentage), barHeight});
+            fgBar.setFillColor(sf::Color::Green);
+            fgBar.setOrigin({barWidth/2.0f, barHeight/2.0f});
+            fgBar.setPosition({pos.x, (pos.y - offsetY)});
+
+            window.draw(bgBar);
+            window.draw(fgBar);
+        }
+
+        window.draw(ship);
+
+        //DISEGNO HUD
+        window.setView(window.getDefaultView());
+
+        //vita e punteggio
+
+        window.display();
+    }
+    return 0;
+}
