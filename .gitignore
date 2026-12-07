@@ -1,0 +1,5 @@
+build/
+out/
+CMakeFiles/
+_deps/
+cmake-build-*/
