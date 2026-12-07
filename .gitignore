@@ -1,5 +1,11 @@
 build/
 out/
-CMakeFiles/
 _deps/
 cmake-build-*/
+
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+
+.DS_Store
