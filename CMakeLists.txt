@@ -42,3 +42,11 @@ add_custom_command(TARGET Tappa06 POST_BUILD
         ${CMAKE_SOURCE_DIR}/assets
         $<TARGET_FILE_DIR:Tappa06>/assets
 )
+
+add_executable(Tappa07 src/Tappa07/main.cpp)
+target_link_libraries(Tappa07 PRIVATE SFML::Graphics SFML::Window SFML::System SFML::Audio)
+add_custom_command(TARGET Tappa07 POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/assets
+        $<TARGET_FILE_DIR:Tappa06>/assets
+)
